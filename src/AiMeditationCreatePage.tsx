@@ -3,11 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { API_BASE } from './api';
 
 const feelings = ['焦慮緊張', '心情低落', '壓力很大', '生氣煩躁', '思緒停不下來', '感到疲憊', '缺乏信心', '想放鬆', '睡不好', '注意力渙散', '人際關係困擾', '感情關係困擾', '正在面對變化', '找不到方向', '需要做決定', '感到孤單', '身體很緊繃', '想找回能量', '需要被陪伴', '其他'];
-const goals = ['放鬆身體', '安定情緒', '整理思緒', '找回信心', '練習放下', '睡前放鬆', '讓 AI 協助選擇'];
+const goals = ['放鬆身體', '安定情緒', '整理思緒', '找回信心', '練習放下', '睡前放鬆', '順著此刻的需要'];
 
 export default function AiMeditationCreatePage() {
   const nav = useNavigate(); const [selected, setSelected] = useState<string[]>([]); const [note, setNote] = useState('');
-  const [goal, setGoal] = useState('讓 AI 協助選擇'); const [duration, setDuration] = useState(5); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  const [goal, setGoal] = useState('順著此刻的需要'); const [duration, setDuration] = useState(5); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const submit = async (event: React.FormEvent) => { event.preventDefault(); if (!selected.length) { setError('請至少選擇一種感受。'); return; } setBusy(true); setError(''); try { const response = await fetch(`${API_BASE}/api/ai-meditation`, { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body:JSON.stringify({ feelings:selected, note, goal, durationMinutes:duration }) }); const result = await response.json(); if (!response.ok) throw new Error(result.error || '生成失敗'); nav(`/ai-meditation/session/${result.id}`); } catch (cause) { setError(cause instanceof Error ? cause.message : '生成失敗，請稍後重試。'); } finally { setBusy(false); } };
   const toggle = (item:string) => setSelected(value => value.includes(item) ? value.filter(x => x !== item) : [...value, item]);
   return <main className="checkin-page"><form className="checkin-shell" onSubmit={submit}>
