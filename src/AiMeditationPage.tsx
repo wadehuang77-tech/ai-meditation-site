@@ -1,10 +1,8 @@
 import { Link } from 'react-router-dom';
 
 export default function AiMeditationPage() {
-  return <main className="sanctuary-page">
-    <header className="sanctuary-nav"><Link to="/ai-meditation" className="sanctuary-brand">晶域心語</Link><nav><Link to="/ai-meditation/create">開始冥想</Link><Link to="/ai-meditation/create">冥想 library</Link><span>關於我們</span></nav><Link className="sanctuary-nav-cta" to="/ai-meditation/create">開始聆聽 →</Link></header>
-    <section className="sanctuary-landing"><div className="sanctuary-copy"><p className="sanctuary-kicker">給自己一個安靜的回來</p><h1>為心裡的<br className="desktop-only" /> 留白，留一段聲音。</h1><p>以冥想引導與共鳴聲景，陪你在需要慢下來的時候，回到自己身邊。</p><Link className="sanctuary-cta" to="/ai-meditation/create">進入靜心空間 →</Link></div><div className="sanctuary-orbit" aria-label="圖片位置：4:3、黃昏光線、中央裁切"><span>圖片位置 · 4:3 · 黃昏光線</span><i/><i/><i/></div></section>
-    <section className="sanctuary-library-intro"><p className="sanctuary-kicker">冥想收藏</p><h2>選一個房間，安靜地進入。</h2><p>為一天不同的時刻，準備一段短練習。</p><div className="sanctuary-session-grid">{[['未播放','柔軟地落地','給過度疲憊的心','▶ 12:40 / 20:00'],['播放中','穿過喧鬧之後','回到身體的感覺','◼'],['已鎖定','為變化留一點空間','陪你走過不確定的季節','◇']].map(x=><article key={x[1]}><small>{x[0]}</small><h3>{x[1]}</h3><p>{x[2]}</p><b>{x[3]}</b></article>)}</div></section>
-    <footer className="sanctuary-footer"><span>晶域心語 · 讓聲音成為一座安靜的居所</span><span>為那些需要慢下來的時刻而做。</span></footer>
-  </main>;
+  return <main className="home-notebook"><header className="checkin-header"><Link to="/ai-meditation" className="stillroom-brand"><span className="radiant-mark">✦</span><span>stillroom</span></Link><nav className="home-nav"><Link to="/ai-meditation/create">開始冥想</Link><Link to="/ai-meditation/create">冥想收藏</Link><span>關於我們</span></nav><Link className="home-nav-cta" to="/ai-meditation/create">開始聆聽 →</Link></header><div className="checkin-rule" />
+    <section className="home-hero"><div className="home-hero-copy"><p className="checkin-kicker">給自己一個安靜的回來</p><h1>讓心有一個<br />可以停留的地方。</h1><p>以冥想引導與聲音練習，陪你在忙亂之後，慢慢回到自己的節奏。</p><Link className="home-primary" to="/ai-meditation/create">開始一段冥想 <span>→</span></Link></div><div className="home-orbit"><span>一段屬於你的安靜時間</span><b>FIG. 01</b><i/><i/><i/></div></section>
+    <section className="home-library"><div><p className="checkin-kicker">冥想收藏</p><h2>今天，想為自己留什麼？</h2><p>從當下的感受開始，選一個適合你的方向。</p></div><div className="home-cards"><article><small>01 · 開始</small><h3>描述此刻的感受</h3><p>不用想得很完整，幾句話就足夠。</p><Link to="/ai-meditation/create">寫下現在 →</Link></article><article><small>02 · 陪伴</small><h3>讓引導貼近你</h3><p>依照你的狀態，整理一段可以跟著走的冥想。</p><Link to="/ai-meditation/create">找到方向 →</Link></article><article><small>03 · 停留</small><h3>留一點時間給自己</h3><p>閱讀文字稿，在適合你的時候開始練習。</p><Link to="/ai-meditation/create">進入靜心 →</Link></article></div></section>
+    <footer className="home-footer"><span>晶域心語 · 靜心工作室</span><span>不用完美，從現在開始就好。</span></footer></main>;
 }
