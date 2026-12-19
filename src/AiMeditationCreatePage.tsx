@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE } from './api';
 
-const feelings = ['焦慮緊張', '心情低落', '壓力很大', '生氣煩躁', '思緒停不下來', '感到疲憊', '缺乏信心', '想放鬆', '其他'];
+const feelings = ['焦慮緊張', '心情低落', '壓力很大', '生氣煩躁', '思緒停不下來', '感到疲憊', '缺乏信心', '想放鬆', '睡不好', '注意力渙散', '人際關係困擾', '感情關係困擾', '正在面對變化', '找不到方向', '需要做決定', '感到孤單', '身體很緊繃', '想找回能量', '需要被陪伴', '其他'];
 const goals = ['放鬆身體', '安定情緒', '整理思緒', '找回信心', '練習放下', '睡前放鬆', '讓 AI 協助選擇'];
 
 export default function AiMeditationCreatePage() {
@@ -16,8 +16,8 @@ export default function AiMeditationCreatePage() {
     <section className="checkin-workspace">
       <div className="checkin-intro"><div><p className="checkin-kicker">DAILY CHECK-IN</p><h1>How are you<br />feeling right now?</h1><p>告訴我你此刻的狀態，我會把它整理成一段適合現在的冥想。</p></div><div className="orbit-art"><span>A MOMENT FOR YOU</span><b>FIG. 01</b><i/><i/><i/></div></div>
       <div className="checkin-panel"><div className="field-group"><div className="field-label"><strong>用你的話說說看</strong><span>一兩句就好</span></div><textarea value={note} onChange={event => setNote(event.target.value)} maxLength={1200} rows={4} placeholder="例如：今天一整天都很忙，腦袋到了晚上還停不下來。" /></div>
-        <div className="quick-picks"><p>快速選擇</p><div>{feelings.slice(0,4).map(item => <button type="button" key={item} aria-pressed={selected.includes(item)} className={selected.includes(item) ? 'mood-chip selected' : 'mood-chip'} onClick={() => toggle(item)}><span>{selected.includes(item) ? '✓' : ''}</span>{item}</button>)}</div></div>
-        <details className="more-settings"><summary>更多設定 <span>補充方向與時間</span></summary><div className="settings-grid"><label>冥想方向<select value={goal} onChange={event => setGoal(event.target.value)}>{goals.map(item => <option key={item}>{item}</option>)}</select></label><label>留給自己的時間<div className="duration-options">{[3,5,10].map(item => <button type="button" key={item} className={duration===item?'active':''} onClick={()=>setDuration(item)}>{item} 分鐘</button>)}</div></label><div className="all-feelings"><span>更多狀態</span>{feelings.slice(4).map(item=><button type="button" key={item} className={selected.includes(item)?'selected':''} onClick={()=>toggle(item)}>{item}</button>)}</div></div></details>
+        <div className="quick-picks"><p>快速選擇</p><div>{feelings.slice(0,10).map(item => <button type="button" key={item} aria-pressed={selected.includes(item)} className={selected.includes(item) ? 'mood-chip selected' : 'mood-chip'} onClick={() => toggle(item)}><span>{selected.includes(item) ? '✓' : ''}</span>{item}</button>)}</div></div>
+        <details className="more-settings"><summary>更多設定 <span>補充方向與時間</span></summary><div className="settings-grid"><label>冥想方向<select value={goal} onChange={event => setGoal(event.target.value)}>{goals.map(item => <option key={item}>{item}</option>)}</select></label><label>留給自己的時間<div className="duration-options">{[3,5,10].map(item => <button type="button" key={item} className={duration===item?'active':''} onClick={()=>setDuration(item)}>{item} 分鐘</button>)}</div></label><div className="all-feelings"><span>更多狀態</span>{feelings.slice(10,20).map(item=><button type="button" key={item} className={selected.includes(item)?'selected':''} onClick={()=>toggle(item)}>{item}</button>)}</div></div></details>
         <div className="checkin-action">{error && <p role="alert">{error}</p>}<button className="generate-button" disabled={busy}>{busy ? '正在整理你的引導…' : '開始我的冥想'}<span>→</span></button><small>不用先想好完美的句子，從現在開始就好。</small></div>
       </div>
     </section>
