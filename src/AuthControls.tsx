@@ -1,0 +1,3 @@
+import { useEffect, useState } from 'react';
+type Auth={authenticated:boolean;member?:{name:string;email:string};isAdmin?:boolean};
+export default function AuthControls(){const[a,setA]=useState<Auth>({authenticated:false});useEffect(()=>{void fetch('/api/auth/me',{credentials:'include'}).then(r=>r.json()).then(setA).catch(()=>{});},[]);if(!a.authenticated)return <a className="auth-control" href="/api/auth/login">Google 登入</a>;return <span className="auth-control-group"><span>{a.member?.name||a.member?.email}</span><button className="auth-control-button" onClick={()=>{void fetch('/api/auth/logout',{method:'POST',credentials:'include'}).then(()=>location.reload())}}>登出</button></span>}

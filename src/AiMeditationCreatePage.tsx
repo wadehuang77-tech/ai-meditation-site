@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE } from './api';
+import AuthControls from './AuthControls';
 
 const feelings = ['焦慮緊張', '心情低落', '壓力很大', '生氣煩躁', '思緒停不下來', '感到疲憊', '缺乏信心', '想放鬆', '睡不好', '注意力渙散', '人際關係困擾', '感情關係困擾', '正在面對變化', '找不到方向', '需要做決定', '感到孤單', '身體很緊繃', '想找回能量', '需要被陪伴', '其他'];
 const goals = ['放鬆身體', '安定情緒', '整理思緒', '找回信心', '練習放下', '睡前放鬆', '順著此刻的需要'];
@@ -11,7 +12,7 @@ export default function AiMeditationCreatePage() {
   const submit = async (event: React.FormEvent) => { event.preventDefault(); if (!selected.length) { setError('請至少選擇一種感受。'); return; } setBusy(true); setError(''); try { const response = await fetch(`${API_BASE}/api/ai-meditation`, { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body:JSON.stringify({ feelings:selected, note, goal, durationMinutes:duration }) }); const result = await response.json(); if (!response.ok) throw new Error(result.error || '生成失敗'); nav(`/ai-meditation/session/${result.id}`); } catch (cause) { setError(cause instanceof Error ? cause.message : '生成失敗，請稍後重試。'); } finally { setBusy(false); } };
   const toggle = (item:string) => setSelected(value => value.includes(item) ? value.filter(x => x !== item) : [...value, item]);
   return <main className="checkin-page"><form className="checkin-shell" onSubmit={submit}>
-    <header className="checkin-header"><a href="/ai-meditation" className="stillroom-brand"><span className="radiant-mark">✦</span><span>stillroom</span></a><span className="flow-step">01 / 02</span></header>
+    <header className="checkin-header"><a href="/ai-meditation" className="stillroom-brand"><span className="radiant-mark">✦</span><span>stillroom</span></a><span className="flow-step">01 / 02</span><AuthControls /></header>
     <div className="checkin-rule" />
     <section className="checkin-workspace">
       <div className="checkin-intro"><div><p className="checkin-kicker">DAILY CHECK-IN</p><h1>How are you<br />feeling right now?</h1><p>告訴我你此刻的狀態，我會把它整理成一段適合現在的冥想。</p></div><div className="orbit-art"><span>A MOMENT FOR YOU</span><b>FIG. 01</b><i/><i/><i/></div></div>
