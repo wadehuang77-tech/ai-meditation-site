@@ -36,6 +36,11 @@ const emotionGuides: Record<string, string> = {
 };
 
 const outputRules = '用繁體中文台灣用語、第二人稱、短口語句，只輸出純文字逐句引導，不用標題或清單；自然遵循安頓→覺察→核心練習→整合→溫和收尾，使用（停頓 X 秒），不診斷、不保證療效、不評論他人對錯。若輸入有自傷或輕生念頭，停止生成冥想文，改為關心並提供安心專線1925、生命線1995、張老師1980。';
+const openingStyles = ['從聽者此刻的姿勢與身體感覺說起','從一句承認今天不容易的話說起','從周遭一個細微聲音或溫度說起','從不用做對任何事的允許說起','從一個很小的問題開始'];
+const imagery = ['雨後的屋簷','夜裡的海邊','清晨未散的霧','一盞放在窗邊的燈','老樹的樹根','溫熱的茶','河床上的石頭','冬天的陽光'];
+const anchors = ['雙腳踩地','後背貼椅','手心溫度','鼻尖氣流','胸口起伏','下顎與舌頭'];
+const techniques = ['延長吐氣','五感著陸','念頭觀察','慈心練習','漸進放鬆','意象安放','價值回溯'];
+const pick = <T,>(items: T[]) => items[Math.floor(Math.random() * items.length)];
 
 export const onRequest: PagesFunction<Env> = async ({ request, env, params }) => {
   const path = Array.isArray(params.path) ? params.path : params.path ? [params.path] : [];
@@ -56,12 +61,16 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
   const durationMinutes = [3, 5, 10].includes(Number(body.durationMinutes)) ? Number(body.durationMinutes) : 5;
   if (!feelings.length) return json({ error: '請至少選擇一種感受。' }, 400);
   if (!env.OPENAI_API_KEY) return json({ error: 'AI 服務尚未設定。' }, 503);
-  const userPrompt = JSON.stringify({ 輸出規則: outputRules, 身心狀態: feelings, 對應引導方向: feelings.map(item => emotionGuides[item]).filter(Boolean), 補充內容: note, 目標: goal, 冥想長度分鐘: durationMinutes });
-  const ai = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'gpt-4o-mini', temperature: 0.85, max_output_tokens: durationMinutes * 230, input: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }] }) });
+  const materials = { 開場方式: pick(openingStyles), 主意象: pick(imagery), 身體錨點: pick(anchors), 核心技巧: pick(techniques) };
+  const userPrompt = JSON.stringify({ 輸出規則: outputRules, 身心狀態: feelings, 對應引導方向: feelings.map(item => emotionGuides[item]).filter(Boolean), 補充內容: note, 目標: goal, 冥想長度分鐘: durationMinutes, 本次素材: materials });
+  const ai = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'gpt-4o-mini', temperature: 0.9, max_output_tokens: durationMinutes * 230, input: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }] }) });
   const result = await ai.json<any>();
   if (!ai.ok) return json({ error: '生成失敗，請稍後重試。' }, 502);
-  const content = typeof result.output_text === 'string' ? result.output_text.trim() : result.output?.flatMap((item:any) => item.content ?? []).map((item:any) => item.text ?? '').join('').trim();
+  let content = typeof result.output_text === 'string' ? result.output_text.trim() : result.output?.flatMap((item:any) => item.content ?? []).map((item:any) => item.text ?? '').join('').trim();
   if (!content) return json({ error: '生成內容為空。' }, 502);
+  const polishPrompt = `以下是一段冥想引導文。請逐句檢查並改寫，只輸出改寫後全文。刪除空泛金句與結論式收尾，把抽象詞換成具體身體感或畫面；打散規律，讓句長與停頓不一；像對一個人輕聲說話，保留原本情緒、狀況、主意象與停頓，長度維持上下10%。不要加入標題、分析或清單。原文：\n${content}`;
+  const polished = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'gpt-4o-mini', temperature: 0.6, max_output_tokens: durationMinutes * 230, input: [{ role: 'system', content: '你是繁體中文冥想稿編輯，只輸出可直接朗讀的全文。' }, { role: 'user', content: polishPrompt }] }) });
+  if (polished.ok) { const polishedResult = await polished.json<any>(); const revised = typeof polishedResult.output_text === 'string' ? polishedResult.output_text.trim() : polishedResult.output?.flatMap((item:any) => item.content ?? []).map((item:any) => item.text ?? '').join('').trim(); if (revised) content = revised; }
   const id = crypto.randomUUID();
   await env.DB.prepare('INSERT INTO ai_meditation_sessions (id, feelings, note, goal, duration_minutes, content) VALUES (?, ?, ?, ?, ?, ?)').bind(id, JSON.stringify(feelings), note, goal, durationMinutes, content).run();
   return json({ id });
