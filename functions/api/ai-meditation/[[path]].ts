@@ -54,8 +54,8 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
     return json({ sessions: result.results.map((row: any) => ({ id: row.id, title: row.goal || '專屬冥想引導', feelings: JSON.parse(String(row.feelings || '[]')), durationMinutes: row.duration_minutes, voice: row.voice || 'female', audioReady: Boolean(row.audio_key), createdAt: row.created_at })) });
   }
   if (request.method === 'GET' && path.length === 1) {
-    const row = await env.DB.prepare('SELECT id, feelings, note, goal, duration_minutes, content, voice, is_favorite, created_at FROM ai_meditation_sessions WHERE id=?').bind(path[0]).first();
-    return row ? json({ id: row.id, title: row.goal || '專屬冥想引導', script: row.content, content: row.content, feelings: JSON.parse(String(row.feelings)), note: row.note, goal: row.goal, voice: row.voice || 'female', durationMinutes: row.duration_minutes, isFavorite: Boolean(row.is_favorite), createdAt: row.created_at }) : json({ error: '找不到冥想稿' }, 404);
+    const row = await env.DB.prepare('SELECT id, feelings, note, goal, duration_minutes, content, voice, is_favorite, audio_key, created_at FROM ai_meditation_sessions WHERE id=?').bind(path[0]).first();
+    return row ? json({ id: row.id, title: row.goal || '專屬冥想引導', script: row.content, content: row.content, feelings: JSON.parse(String(row.feelings)), note: row.note, goal: row.goal, voice: row.voice || 'female', durationMinutes: row.duration_minutes, isFavorite: Boolean(row.is_favorite), audioReady: Boolean(row.audio_key), createdAt: row.created_at }) : json({ error: '找不到冥想稿' }, 404);
   }
   if (request.method === 'POST' && path.length === 2 && path[1] === 'audio') {
     if (!env.ELEVENLABS_API_KEY) return json({ error: '語音服務尚未設定。' }, 503);
