@@ -66,7 +66,11 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
     if (!voiceId) return json({ error: '尚未設定對應的語音。' }, 503);
     const audio = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, { method:'POST', headers:{'xi-api-key':env.ELEVENLABS_API_KEY,'Content-Type':'application/json'}, body:JSON.stringify({text:row.content,model_id:env.ELEVENLABS_MODEL_ID||'eleven_v4'}) });
     if (!audio.ok) return json({ error:'語音生成失敗，請稍後重試。' },502);
-    return new Response(audio.body,{status:200,headers:{'Content-Type':'audio/mpeg','Cache-Control':'private, max-age=3600'}});
+    const audioKey = `meditations/${path[0]}.mp3`;
+    await env.AUDIO_BUCKET.put(audioKey, audio.body, { httpMetadata: { contentType: 'audio/mpeg' } });
+    await env.DB.prepare('UPDATE ai_meditation_sessions SET audio_key=? WHERE id=?').bind(audioKey, path[0]).run();
+    const stored = await env.AUDIO_BUCKET.get(audioKey);
+    return stored ? new Response(stored.body,{status:200,headers:{'Content-Type':'audio/mpeg','Cache-Control':'public, max-age=31536000, immutable'}}) : json({ error:'語音儲存失敗，請稍後重試。' },502);
   }
   if (request.method === 'POST' && path.length === 2 && path[1] === 'favorite') {
     const existing = await env.DB.prepare('SELECT id, content, voice, audio_key, is_favorite FROM ai_meditation_sessions WHERE id=?').bind(path[0]).first<{id:string;content:string;voice:string;audio_key:string|null;is_favorite:number}>();
