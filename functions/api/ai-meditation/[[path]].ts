@@ -5,6 +5,7 @@ interface Env {
   ELEVENLABS_MALE_VOICE_ID?: string;
   ELEVENLABS_FEMALE_VOICE_ID?: string;
   ELEVENLABS_MODEL_ID?: string;
+  AUDIO_BUCKET: R2Bucket;
 }
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
@@ -49,8 +50,8 @@ const pick = <T,>(items: T[]) => items[Math.floor(Math.random() * items.length)]
 export const onRequest: PagesFunction<Env> = async ({ request, env, params }) => {
   const path = Array.isArray(params.path) ? params.path : params.path ? [params.path] : [];
   if (request.method === 'GET' && path.length === 0) {
-    const result = await env.DB.prepare('SELECT id, goal, feelings, duration_minutes, voice, created_at FROM ai_meditation_sessions WHERE is_favorite=1 ORDER BY created_at DESC LIMIT 50').all();
-    return json({ sessions: result.results.map((row: any) => ({ id: row.id, title: row.goal || '專屬冥想引導', feelings: JSON.parse(String(row.feelings || '[]')), durationMinutes: row.duration_minutes, voice: row.voice || 'female', createdAt: row.created_at })) });
+    const result = await env.DB.prepare('SELECT id, goal, feelings, duration_minutes, voice, audio_key, created_at FROM ai_meditation_sessions WHERE is_favorite=1 ORDER BY created_at DESC LIMIT 50').all();
+    return json({ sessions: result.results.map((row: any) => ({ id: row.id, title: row.goal || '專屬冥想引導', feelings: JSON.parse(String(row.feelings || '[]')), durationMinutes: row.duration_minutes, voice: row.voice || 'female', audioReady: Boolean(row.audio_key), createdAt: row.created_at })) });
   }
   if (request.method === 'GET' && path.length === 1) {
     const row = await env.DB.prepare('SELECT id, feelings, note, goal, duration_minutes, content, voice, is_favorite, created_at FROM ai_meditation_sessions WHERE id=?').bind(path[0]).first();
@@ -58,8 +59,9 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
   }
   if (request.method === 'POST' && path.length === 2 && path[1] === 'audio') {
     if (!env.ELEVENLABS_API_KEY) return json({ error: '語音服務尚未設定。' }, 503);
-    const row = await env.DB.prepare('SELECT content, voice FROM ai_meditation_sessions WHERE id=?').bind(path[0]).first<{content:string;voice:string}>();
+    const row = await env.DB.prepare('SELECT content, voice, audio_key FROM ai_meditation_sessions WHERE id=?').bind(path[0]).first<{content:string;voice:string;audio_key:string|null}>();
     if (!row) return json({ error: '找不到冥想稿' }, 404);
+    if (row.audio_key) { const stored = await env.AUDIO_BUCKET.get(row.audio_key); if (stored) return new Response(stored.body, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=31536000, immutable' } }); }
     const voiceId = row.voice === 'male' ? env.ELEVENLABS_MALE_VOICE_ID : env.ELEVENLABS_FEMALE_VOICE_ID;
     if (!voiceId) return json({ error: '尚未設定對應的語音。' }, 503);
     const audio = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, { method:'POST', headers:{'xi-api-key':env.ELEVENLABS_API_KEY,'Content-Type':'application/json'}, body:JSON.stringify({text:row.content,model_id:env.ELEVENLABS_MODEL_ID||'eleven_v4'}) });
@@ -67,9 +69,21 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
     return new Response(audio.body,{status:200,headers:{'Content-Type':'audio/mpeg','Cache-Control':'private, max-age=3600'}});
   }
   if (request.method === 'POST' && path.length === 2 && path[1] === 'favorite') {
-    await env.DB.prepare('UPDATE ai_meditation_sessions SET is_favorite = CASE is_favorite WHEN 0 THEN 1 ELSE 0 END WHERE id=?').bind(path[0]).run();
-    const row = await env.DB.prepare('SELECT is_favorite FROM ai_meditation_sessions WHERE id=?').bind(path[0]).first<{is_favorite:number}>();
-    return row ? json({ id: path[0], isFavorite: Boolean(row.is_favorite) }) : json({ error: '找不到冥想稿' }, 404);
+    const existing = await env.DB.prepare('SELECT id, content, voice, audio_key, is_favorite FROM ai_meditation_sessions WHERE id=?').bind(path[0]).first<{id:string;content:string;voice:string;audio_key:string|null;is_favorite:number}>();
+    if (!existing) return json({ error: '找不到冥想稿' }, 404);
+    const nextFavorite = existing.is_favorite ? 0 : 1;
+    if (nextFavorite && !existing.audio_key) {
+      if (!env.ELEVENLABS_API_KEY) return json({ error: '語音服務尚未設定。' }, 503);
+      const voiceId = existing.voice === 'male' ? env.ELEVENLABS_MALE_VOICE_ID : env.ELEVENLABS_FEMALE_VOICE_ID;
+      if (!voiceId) return json({ error: '尚未設定對應的語音。' }, 503);
+      const audio = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, { method:'POST', headers:{'xi-api-key':env.ELEVENLABS_API_KEY,'Content-Type':'application/json'}, body:JSON.stringify({text:existing.content,model_id:env.ELEVENLABS_MODEL_ID||'eleven_v4'}) });
+      if (!audio.ok || !audio.body) return json({ error:'語音儲存失敗，請稍後重試。' },502);
+      const audioKey = `meditations/${existing.id}.mp3`;
+      await env.AUDIO_BUCKET.put(audioKey, audio.body, { httpMetadata: { contentType: 'audio/mpeg' } });
+      await env.DB.prepare('UPDATE ai_meditation_sessions SET is_favorite=1, audio_key=? WHERE id=?').bind(audioKey, path[0]).run();
+    } else await env.DB.prepare('UPDATE ai_meditation_sessions SET is_favorite=? WHERE id=?').bind(nextFavorite, path[0]).run();
+    const row = await env.DB.prepare('SELECT is_favorite, audio_key FROM ai_meditation_sessions WHERE id=?').bind(path[0]).first<{is_favorite:number;audio_key:string|null}>();
+    return row ? json({ id: path[0], isFavorite: Boolean(row.is_favorite), audioReady: Boolean(row.audio_key) }) : json({ error: '找不到冥想稿' }, 404);
   }
   if (request.method !== 'POST' || path.length) return json({ error: 'Method not allowed' }, 405);
   const body = await request.json<any>();
