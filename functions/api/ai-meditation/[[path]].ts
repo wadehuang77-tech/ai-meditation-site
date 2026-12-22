@@ -1,6 +1,10 @@
 interface Env {
   DB: D1Database;
   OPENAI_API_KEY: string;
+  ELEVENLABS_API_KEY?: string;
+  ELEVENLABS_MALE_VOICE_ID?: string;
+  ELEVENLABS_FEMALE_VOICE_ID?: string;
+  ELEVENLABS_MODEL_ID?: string;
 }
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
@@ -44,9 +48,23 @@ const pick = <T,>(items: T[]) => items[Math.floor(Math.random() * items.length)]
 
 export const onRequest: PagesFunction<Env> = async ({ request, env, params }) => {
   const path = Array.isArray(params.path) ? params.path : params.path ? [params.path] : [];
+  if (request.method === 'GET' && path.length === 0) {
+    const result = await env.DB.prepare('SELECT id, goal, feelings, duration_minutes, voice, created_at FROM ai_meditation_sessions WHERE is_favorite=1 ORDER BY created_at DESC LIMIT 50').all();
+    return json({ sessions: result.results.map((row: any) => ({ id: row.id, title: row.goal || '專屬冥想引導', feelings: JSON.parse(String(row.feelings || '[]')), durationMinutes: row.duration_minutes, voice: row.voice || 'female', createdAt: row.created_at })) });
+  }
   if (request.method === 'GET' && path.length === 1) {
-    const row = await env.DB.prepare('SELECT id, feelings, note, goal, duration_minutes, content, is_favorite, created_at FROM ai_meditation_sessions WHERE id=?').bind(path[0]).first();
-    return row ? json({ id: row.id, title: row.goal || '專屬冥想引導', script: row.content, content: row.content, feelings: JSON.parse(String(row.feelings)), note: row.note, goal: row.goal, durationMinutes: row.duration_minutes, isFavorite: Boolean(row.is_favorite), createdAt: row.created_at }) : json({ error: '找不到冥想稿' }, 404);
+    const row = await env.DB.prepare('SELECT id, feelings, note, goal, duration_minutes, content, voice, is_favorite, created_at FROM ai_meditation_sessions WHERE id=?').bind(path[0]).first();
+    return row ? json({ id: row.id, title: row.goal || '專屬冥想引導', script: row.content, content: row.content, feelings: JSON.parse(String(row.feelings)), note: row.note, goal: row.goal, voice: row.voice || 'female', durationMinutes: row.duration_minutes, isFavorite: Boolean(row.is_favorite), createdAt: row.created_at }) : json({ error: '找不到冥想稿' }, 404);
+  }
+  if (request.method === 'POST' && path.length === 2 && path[1] === 'audio') {
+    if (!env.ELEVENLABS_API_KEY) return json({ error: '語音服務尚未設定。' }, 503);
+    const row = await env.DB.prepare('SELECT content, voice FROM ai_meditation_sessions WHERE id=?').bind(path[0]).first<{content:string;voice:string}>();
+    if (!row) return json({ error: '找不到冥想稿' }, 404);
+    const voiceId = row.voice === 'male' ? env.ELEVENLABS_MALE_VOICE_ID : env.ELEVENLABS_FEMALE_VOICE_ID;
+    if (!voiceId) return json({ error: '尚未設定對應的語音。' }, 503);
+    const audio = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, { method:'POST', headers:{'xi-api-key':env.ELEVENLABS_API_KEY,'Content-Type':'application/json'}, body:JSON.stringify({text:row.content,model_id:env.ELEVENLABS_MODEL_ID||'eleven_v4'}) });
+    if (!audio.ok) return json({ error:'語音生成失敗，請稍後重試。' },502);
+    return new Response(audio.body,{status:200,headers:{'Content-Type':'audio/mpeg','Cache-Control':'private, max-age=3600'}});
   }
   if (request.method === 'POST' && path.length === 2 && path[1] === 'favorite') {
     await env.DB.prepare('UPDATE ai_meditation_sessions SET is_favorite = CASE is_favorite WHEN 0 THEN 1 ELSE 0 END WHERE id=?').bind(path[0]).run();
@@ -59,6 +77,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
   const note = typeof body.note === 'string' ? body.note.slice(0, 1200) : '';
   const goal = typeof body.goal === 'string' ? body.goal.slice(0, 100) : '';
   const durationMinutes = [3, 5, 10].includes(Number(body.durationMinutes)) ? Number(body.durationMinutes) : 5;
+  const voice = body.voice === 'male' ? 'male' : 'female';
   if (!feelings.length) return json({ error: '請至少選擇一種感受。' }, 400);
   if (!env.OPENAI_API_KEY) return json({ error: 'AI 服務尚未設定。' }, 503);
   const materials = { 開場方式: pick(openingStyles), 主意象: pick(imagery), 身體錨點: pick(anchors), 核心技巧: pick(techniques) };
@@ -72,6 +91,6 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
   const polished = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'gpt-4o-mini', temperature: 0.6, max_output_tokens: durationMinutes * 230, input: [{ role: 'system', content: '你是繁體中文冥想稿編輯，只輸出可直接朗讀的全文。' }, { role: 'user', content: polishPrompt }] }) });
   if (polished.ok) { const polishedResult = await polished.json<any>(); const revised = typeof polishedResult.output_text === 'string' ? polishedResult.output_text.trim() : polishedResult.output?.flatMap((item:any) => item.content ?? []).map((item:any) => item.text ?? '').join('').trim(); if (revised) content = revised; }
   const id = crypto.randomUUID();
-  await env.DB.prepare('INSERT INTO ai_meditation_sessions (id, feelings, note, goal, duration_minutes, content) VALUES (?, ?, ?, ?, ?, ?)').bind(id, JSON.stringify(feelings), note, goal, durationMinutes, content).run();
+  await env.DB.prepare('INSERT INTO ai_meditation_sessions (id, feelings, note, goal, duration_minutes, content, voice) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, JSON.stringify(feelings), note, goal, durationMinutes, content, voice).run();
   return json({ id });
 };
