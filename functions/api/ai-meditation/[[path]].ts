@@ -6,12 +6,14 @@ interface Env {
   ELEVENLABS_FEMALE_VOICE_ID?: string;
   ELEVENLABS_MODEL_ID?: string;
   AUDIO_BUCKET: R2Bucket;
+  SESSION_SECRET?: string;
 }
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status,
   headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
 });
+const sessionHash = async (value:string, secret:string) => { const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']); const out=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(value)); return [...new Uint8Array(out)].map(n=>n.toString(16).padStart(2,'0')).join(''); };
 
 const systemPrompt = `你是繁體中文冥想引導稿寫作者。只輸出可直接朗讀的冥想稿，不要標題、分析、提示詞、條列說明或泛泛鼓勵。
 先從使用者實際提供的身心狀態與補充內容辨識核心困擾，再選擇一至數個真正適合的練習。壓力可辨認壓力來源、感受支撐並找一個當下小步驟；焦慮或想太多可回到感官與可掌握的事物，不要求停止思考或強迫深呼吸；疲憊以休息、減少要求和照顧當下需要為主，不要求積極振作；人際或感情困擾可辨認自己的感受與需要，探索適合自己的界線，不替任何一方下判斷；人生轉變可整理不確定感並找出目前能採取的一小步。這些只是方向，必須依實際輸入調整，不能把例句原封不動套用。
@@ -121,6 +123,15 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
     return row ? json({ id: path[0], isFavorite: Boolean(row.is_favorite), audioReady: Boolean(row.audio_key) }) : json({ error: '找不到冥想稿' }, 404);
   }
   if (request.method !== 'POST' || path.length) return json({ error: 'Method not allowed' }, 405);
+  const sessionToken = request.headers.get('Cookie')?.match(/(?:^|; )session=([^;]+)/)?.[1];
+  if (!sessionToken || !env.SESSION_SECRET) return json({ error: '請先登入，才能完成免費體驗並查看冥想文字。' }, 401);
+  const member = await env.DB.prepare("SELECT m.id,m.membership_tier,m.monthly_generation_count,m.usage_month FROM auth_sessions s JOIN members m ON m.id=s.member_id WHERE s.token_hash=? AND s.expires_at>datetime('now')").bind(await sessionHash(sessionToken, env.SESSION_SECRET)).first<any>();
+  if (!member) return json({ error: '登入狀態已過期，請重新登入後再試。' }, 401);
+  const tierLimits: Record<string, number> = { free: 1, general: 3, premium: 5, vip: 10 };
+  const currentMonth = new Date().toISOString().slice(0,7);
+  const used = member.usage_month === currentMonth ? Number(member.monthly_generation_count || 0) : 0;
+  const limit = tierLimits[member.membership_tier] || 1;
+  if (used >= limit) return json({ error: `本月個人化冥想次數已用完（${limit} 次），請下月再試或升級會員方案。` }, 403);
   const body = await request.json<any>();
   const feelings = Array.isArray(body.feelings) ? body.feelings.filter((item: unknown) => typeof item === 'string').slice(0, 10) : [];
   const note = typeof body.note === 'string' ? body.note.slice(0, 1200) : '';
@@ -131,16 +142,18 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
   if (!feelings.length) return json({ error: '請至少選擇一種感受。' }, 400);
   if (!env.OPENAI_API_KEY) return json({ error: 'AI 服務尚未設定。' }, 503);
   const materials = { 開場方式: pick(openingStyles), 主意象: pick(imagery), 身體錨點: pick(anchors), 核心技巧: pick(techniques) };
-  const userPrompt = JSON.stringify({ 輸出規則: outputRules, 身心狀態: feelings, 對應引導方向: feelings.map(item => emotionGuides[item]).filter(Boolean), 補充內容: note, 目標: goal, 冥想長度分鐘: durationMinutes, 本次素材: materials });
-  const ai = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'gpt-4o-mini', temperature: 0.9, max_output_tokens: durationMinutes * 230, input: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }] }) });
+  const targetWords = durationMinutes * 200;
+  const userPrompt = JSON.stringify({ 輸出規則: outputRules, 身心狀態: feelings, 對應引導方向: feelings.map(item => emotionGuides[item]).filter(Boolean), 補充內容: note, 目標: goal, 冥想長度分鐘: durationMinutes, 朗讀字數: `約${targetWords}字（可在${Math.round(targetWords * 0.9)}至${Math.round(targetWords * 1.1)}字之間）`, 要求: '請依實際分鐘數寫出相應長度；3分鐘不可寫成5分鐘的長度，10分鐘必須有明顯更完整的引導與停頓。', 本次素材: materials });
+  const ai = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'gpt-4o-mini', temperature: 0.9, max_output_tokens: durationMinutes * 500, input: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }] }) });
   const result = await ai.json<any>();
   if (!ai.ok) return json({ error: '生成失敗，請稍後重試。' }, 502);
   let content = typeof result.output_text === 'string' ? result.output_text.trim() : result.output?.flatMap((item:any) => item.content ?? []).map((item:any) => item.text ?? '').join('').trim();
   if (!content) return json({ error: '生成內容為空。' }, 502);
-  const polishPrompt = `以下是一段冥想引導文。請逐句檢查並改寫，只輸出改寫後全文。刪除空泛金句與結論式收尾，把抽象詞換成具體身體感或畫面；打散規律，讓句長與停頓不一；像對一個人輕聲說話，保留原本情緒、狀況、主意象與停頓，長度維持上下10%。不要加入標題、分析或清單。原文：\n${content}`;
-  const polished = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'gpt-4o-mini', temperature: 0.6, max_output_tokens: durationMinutes * 230, input: [{ role: 'system', content: '你是繁體中文冥想稿編輯，只輸出可直接朗讀的全文。' }, { role: 'user', content: polishPrompt }] }) });
+  const polishPrompt = `以下是一段冥想引導文。請逐句檢查並改寫，只輸出改寫後全文。刪除空泛金句與結論式收尾，把抽象詞換成具體身體感或畫面；打散規律，讓句長與停頓不一；像對一個人輕聲說話，保留原本情緒、狀況、主意象與停頓。這是約${durationMinutes}分鐘的稿件，請維持約${targetWords}字，長度只能在${Math.round(targetWords * 0.9)}至${Math.round(targetWords * 1.1)}字之間，不得大幅縮短。不要加入標題、分析或清單。原文：\n${content}`;
+  const polished = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'gpt-4o-mini', temperature: 0.6, max_output_tokens: durationMinutes * 500, input: [{ role: 'system', content: '你是繁體中文冥想稿編輯，只輸出可直接朗讀的全文。' }, { role: 'user', content: polishPrompt }] }) });
   if (polished.ok) { const polishedResult = await polished.json<any>(); const revised = typeof polishedResult.output_text === 'string' ? polishedResult.output_text.trim() : polishedResult.output?.flatMap((item:any) => item.content ?? []).map((item:any) => item.text ?? '').join('').trim(); if (revised) content = revised; }
   const id = crypto.randomUUID();
   await env.DB.prepare('INSERT INTO ai_meditation_sessions (id, feelings, note, goal, duration_minutes, content, voice) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, JSON.stringify(feelings), note, sessionTitle, durationMinutes, content, voice).run();
+  await env.DB.prepare("UPDATE members SET monthly_generation_count=?, usage_month=? WHERE id=?").bind(used + 1, currentMonth, member.id).run();
   return json({ id });
 };
