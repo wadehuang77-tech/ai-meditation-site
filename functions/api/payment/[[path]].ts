@@ -1,5 +1,5 @@
 interface Env { DB:D1Database; SESSION_SECRET?:string; ECPAY_MERCHANT_ID?:string; ECPAY_HASH_KEY?:string; ECPAY_HASH_IV?:string; }
-const plans:Record<string,{name:string;amount:number}>={general:{name:'一般會員',amount:249},premium:{name:'高級會員',amount:599},vip:{name:'VIP 會員',amount:899}};
+const plans:Record<string,{name:string;amount:number}>={general:{name:'一般會員',amount:10},premium:{name:'高級會員',amount:599},vip:{name:'VIP 會員',amount:899}};
 const json=(v:unknown,s=200)=>new Response(JSON.stringify(v),{status:s,headers:{'Content-Type':'application/json'}});
 const form=async(r:Request)=>Object.fromEntries(new URLSearchParams(await r.text()).entries());
 async function mac(p:Record<string,string>,key:string,iv:string){const enc=(s:string)=>encodeURIComponent(s).replace(/'/g,'%27').replace(/~/g,'%7E').replace(/%20/g,'+');const q=Object.entries(p).filter(([k])=>k!=='CheckMacValue').sort(([a],[b])=>a.toLowerCase().localeCompare(b.toLowerCase())).map(([k,v])=>`${k}=${v}`).join('&');let x=enc(`HashKey=${key}&${q}&HashIV=${iv}`).toLowerCase();for(const [a,b] of Object.entries({'%2d':'-','%5f':'_','%2e':'.','%21':'!','%2a':'*','%28':'(','%29':')'}))x=x.split(a).join(b);const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x));return [...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase()}
